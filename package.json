@@ -1,0 +1,16 @@
+{
+  "name": "trust-wa-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "baileys": "^7.1.1",
+    "pg": "^8.11.5"
+  }
+}
