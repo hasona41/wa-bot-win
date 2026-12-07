@@ -1,0 +1,16 @@
+{
+  "authDir": "./auth",
+  "logDir": "./logs",
+  "pairingNumber": "201065376624",
+  "testMode": true,
+  "testAllowlist": [
+    "201201639038"
+  ],
+  "replyToAllInLiveMode": true,
+  "handoffNumber": "",
+  "forwardHandoffs": false,
+  "geminiModel": "gemini-3.5-flash-lite",
+  "geminiApiKeyEnv": "GEMINI_API_KEY",
+  "maxReplyChars": 900,
+  "seenFile": "./logs/seen.json"
+}
