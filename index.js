@@ -163,6 +163,34 @@ async function handleMessage(sock, m) {
 }
 
 let attempts = 0;
+let unpairedRetries = 0;
+
+// A fresh socket is not ready to take a pairing request the instant it is created:
+// asking too early fails with "Connection Closed" and the socket then drops as logged out.
+// So the request waits for the first QR event and retries a few times.
+function makePairingRequester(sock, target) {
+  let requested = false;
+  const request = async () => {
+    if (requested || !target) return;
+    requested = true;
+    for (let i = 0; i < 8; i += 1) {
+      try {
+        const code = await sock.requestPairingCode(target);
+        fs.writeFileSync(path.join(logDir, 'pairing-code.txt'), `${target} ${code}\n`);
+        log({ event: 'pairing_code', number: target, code });
+        console.log(`\n=== PAIRING CODE: ${code} ===  enter it on the phone for +${target}\n`);
+        return true;
+      } catch (e) {
+        log({ event: 'pairing_retry', attempt: i + 1, error: String(e) });
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+    log({ event: 'pairing_failed_all', number: target });
+    requested = false;
+    return false;
+  };
+  return request;
+}
 
 async function start() {
   const usePg = Boolean(process.env.DATABASE_URL);
@@ -183,9 +211,16 @@ async function start() {
 
   sock.ev.on('creds.update', saveCreds);
 
+  const pairingTarget = digitsOnly(config.pairingNumber);
+  const requestPairingCodeRetry = makePairingRequester(sock, pairingTarget);
+
+
   sock.ev.on('connection.update', (update) => {
     const { connection, lastDisconnect, qr } = update;
-    if (qr) log({ event: 'qr_received_ignored', note: 'pairing-code mode, QR not used' });
+    if (qr) {
+      log({ event: 'qr_received_ignored', note: 'pairing-code mode, QR not used' });
+      if (!state.creds.registered) requestPairingCodeRetry();
+    }
     if (connection === 'open') {
       attempts = 0;
       log({ event: 'connected', user: sock.user?.id || '' });
@@ -195,6 +230,13 @@ async function start() {
       const loggedOut = statusCode === DisconnectReason.loggedOut;
       log({ event: 'connection_closed', statusCode, loggedOut });
       if (loggedOut) {
+        if (!state.creds.registered && unpairedRetries < 3) {
+          unpairedRetries += 1;
+          log({ event: 'logged_out_unpaired', action: 'wiping auth and asking for a fresh pairing code', attempt: unpairedRetries });
+          try { fs.rmSync(authDir, { recursive: true, force: true }); } catch {}
+          setTimeout(() => start().catch((e) => log({ event: 'restart_failed', error: String(e) })), 2000);
+          return;
+        }
         log({ event: 'logged_out', action: 'auth folder is dead, delete it and re-pair' });
         process.exit(2);
       }
@@ -210,22 +252,6 @@ async function start() {
       try { await handleMessage(sock, m); } catch (e) { log({ event: 'handler_error', error: String(e) }); }
     }
   });
-
-  if (!state.creds.registered) {
-    const target = digitsOnly(config.pairingNumber);
-    if (!target) {
-      log({ event: 'pairing_skipped', reason: 'pairingNumber empty in config' });
-    } else {
-      try {
-        const code = await sock.requestPairingCode(target);
-        fs.writeFileSync(path.join(logDir, 'pairing-code.txt'), `${target} ${code}\n`);
-        log({ event: 'pairing_code', number: target, code });
-        console.log(`\n=== PAIRING CODE: ${code} ===  enter it on the phone for +${target}\n`);
-      } catch (e) {
-        log({ event: 'pairing_failed', error: String(e) });
-      }
-    }
-  }
 
   return sock;
 }
