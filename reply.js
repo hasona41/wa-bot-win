@@ -108,7 +108,38 @@ export function readKeyFile() {
   } catch { return ''; }
 }
 
+// ---- optional n8n brain -------------------------------------------------
+// When config.n8nWebhookUrl is set, each inbound message is sent to the n8n
+// workflow, which builds the Gemini request and returns { reply, handoff, quote }.
+// If n8n is unreachable, slow or answers badly, we fall back to the local
+// Gemini path below so the bot still replies.
+async function askN8n({ text, number, pushName, config }) {
+  const url = config.n8nWebhookUrl || process.env.N8N_WEBHOOK_URL || '';
+  if (!url) return null;
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, number, pushName, history: getHistory(number) }),
+      signal: AbortSignal.timeout(Number(config.n8nTimeoutMs || 15000)),
+    });
+  } catch { return null; }
+  if (!res.ok) return null;
+  let data;
+  try { data = await res.json(); } catch { return null; }
+  const reply = String(data.reply || '').trim();
+  if (!reply) return null;
+  const guard = priceGuard(reply);
+  if (!guard.ok) return { text: HANDOFF_TEXT, needsHuman: true, blocked: true, reason: `price_guard:${guard.blockedNumber}` };
+  saveHistory(number, [...getHistory(number), { role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: reply }] }]);
+  return { text: reply, needsHuman: data.handoff === true || !!data.quote, quote: data.quote || null, reason: 'n8n' };
+}
+
 export async function generateReply({ text, number, pushName, config }) {
+  const viaN8n = await askN8n({ text, number, pushName, config });
+  if (viaN8n) return viaN8n;
+
   const apiKey = process.env[config.geminiApiKeyEnv || 'GEMINI_API_KEY'] || readKeyFile();
   if (!apiKey) return { text: HANDOFF_TEXT, needsHuman: true, reason: 'no_api_key' };
 
