@@ -130,6 +130,9 @@ async function askN8n({ text, number, pushName, config }) {
   try { data = await res.json(); } catch { return null; }
   const reply = String(data.reply || '').trim();
   if (!reply) return null;
+  // n8n answered, but its own model call failed: let the local Gemini path take over
+  // instead of sending the bare handoff line to every customer.
+  if (data.reason === 'n8n_fallback') return null;
   const guard = priceGuard(reply);
   if (!guard.ok) return { text: HANDOFF_TEXT, needsHuman: true, blocked: true, reason: `price_guard:${guard.blockedNumber}` };
   saveHistory(number, [...getHistory(number), { role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: reply }] }]);
