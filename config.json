@@ -12,5 +12,7 @@
   "geminiModel": "gemini-3.5-flash-lite",
   "geminiApiKeyEnv": "GEMINI_API_KEY",
   "maxReplyChars": 900,
-  "seenFile": "./logs/seen.json"
+  "seenFile": "./logs/seen.json",
+  "n8nWebhookUrl": "https://trust-factory-bot.app.n8n.cloud/webhook/factory-f076ca9f8369edfe",
+  "n8nTimeoutMs": 15000
 }
